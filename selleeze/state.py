@@ -10,6 +10,7 @@ upgrade cleanly in place.
 """
 
 import json
+import sqlite3
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -148,6 +149,22 @@ def _norm(value: str | None) -> str:
 # Each entry is an idempotent SQL script. The index into this list + 1 is
 # the schema version stored in PRAGMA user_version. Never edit or reorder
 # released migrations — append new ones.
+
+def _split_sql(script: str) -> list[str]:
+    """A migration script as single statements (trigger bodies kept whole)."""
+    out, buf = [], ""
+    for line in script.splitlines(keepends=True):
+        if not buf and line.strip().startswith("--"):
+            continue
+        buf += line
+        if sqlite3.complete_statement(buf):
+            if buf.strip():
+                out.append(buf.strip())
+            buf = ""
+    if buf.strip() and not all(l.strip().startswith("--") or not l.strip() for l in buf.splitlines()):
+        out.append(buf.strip())
+    return out
+
 
 MIGRATIONS: list[str] = [
     # ── v1: base schema (idempotent, so pre-migration DBs adopt cleanly) ──
@@ -750,12 +767,34 @@ class StateManager:
 
             async with db.execute("PRAGMA user_version") as cursor:
                 (version,) = await cursor.fetchone()
+            if version >= len(MIGRATIONS):
+                return
 
+            # Each step runs as ONE transaction under a write lock, and the
+            # version is re-read inside it. executescript() commits statement
+            # by statement, so two processes (or two dashboard requests)
+            # starting together could both run a step and the second would
+            # fail half-way ("duplicate column name"), leaving it stuck.
             for target, script in enumerate(MIGRATIONS, start=1):
-                if version < target:
-                    await db.executescript(script)
-                    await db.execute(f"PRAGMA user_version = {target}")
+                await db.commit()
+                await db.execute("BEGIN IMMEDIATE")
+                try:
+                    async with db.execute("PRAGMA user_version") as cursor:
+                        (current,) = await cursor.fetchone()
+                    if current < target:
+                        for statement in _split_sql(script):
+                            try:
+                                await db.execute(statement)
+                            except sqlite3.OperationalError as e:
+                                # A step half-applied by an older build: the
+                                # column it adds is already there.
+                                if "duplicate column name" not in str(e):
+                                    raise
+                        await db.execute(f"PRAGMA user_version = {target}")
                     await db.commit()
+                except BaseException:
+                    await db.rollback()
+                    raise
 
     # ── Companies ──
 
