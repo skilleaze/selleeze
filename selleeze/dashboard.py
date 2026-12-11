@@ -1163,6 +1163,52 @@ async def start_selleeze():
     return {"success": True, "pid": _selleeze_process.pid}
 
 
+# ── Learn your product from your website (selleeze train), from the dashboard ──
+# Hosted workspaces have no terminal, so training runs here as a subprocess.
+_train_process = None
+TRAIN_LOG = PROJECT_ROOT / "data" / "train.log"
+
+
+@app.get("/api/train")
+async def train_status():
+    running = bool(_train_process and _train_process.poll() is None)
+    try:
+        tail = TRAIN_LOG.read_text(encoding="utf-8", errors="replace")[-4000:]
+    except OSError:
+        tail = ""
+    code = None if running or _train_process is None else _train_process.returncode
+    return {"running": running, "exit_code": code, "log": tail}
+
+
+@app.post("/api/train")
+async def train_start(request: Request):
+    """Start `selleeze train <url>` in the background. The user only."""
+    global _train_process
+    if getattr(request.state, "principal", "") != "user":
+        return JSONResponse({"success": False, "message": "Only you can start training."}, status_code=403)
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    url = str((body or {}).get("url") or "").strip()
+    try:
+        pages = max(1, min(int((body or {}).get("max_pages") or 40), 200))
+    except (TypeError, ValueError):
+        pages = 40
+    if not re.fullmatch(r"(https?://)?[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/[^\s]*)?", url):
+        return JSONResponse({"success": False, "message": "Enter a website address, like brandeeze.com."}, status_code=400)
+    if _train_process and _train_process.poll() is None:
+        return {"success": False, "message": "Training is already running."}
+    TRAIN_LOG.parent.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    local_bin = Path.home() / ".local" / "bin"
+    if not shutil.which("claude") and local_bin.is_dir():
+        env["PATH"] = str(local_bin) + os.pathsep + env.get("PATH", "")
+    with open(TRAIN_LOG, "w", encoding="utf-8") as log_handle:
+        _train_process = subprocess.Popen(
+            [sys.executable, "-m", "selleeze", "train", url, str(pages)],
+            cwd=str(PROJECT_ROOT), stdin=subprocess.DEVNULL, stdout=log_handle,
+            stderr=subprocess.STDOUT, start_new_session=True, env=env)
+    return {"success": True, "pid": _train_process.pid}
+
+
 @app.post("/api/selleeze/stop")
 async def stop_selleeze():
     """Stop the Selleeze subprocess."""

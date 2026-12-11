@@ -5844,15 +5844,48 @@ function ce(t) {
 function lines(list) { return (list || []).join('\n'); }
 function splitLines(text) { return String(text || '').split('\n').map(x => x.trim()).filter(Boolean); }
 
+async function startTraining() {
+  const url = (document.getElementById('train-url').value || '').trim();
+  const r = await api('/api/train', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                     body: JSON.stringify({url})});
+  if (!r || !r.success) { showToast((r && r.message) || 'Could not start training.', 'error'); return; }
+  pollTraining();
+}
+
+async function pollTraining() {
+  const el = document.getElementById('train-log'), btn = document.getElementById('train-btn');
+  const st = await api('/api/train');
+  if (!st || !el) return;
+  el.style.display = st.log ? 'block' : 'none';
+  el.textContent = st.log || '';
+  el.scrollTop = el.scrollHeight;
+  if (btn) { btn.disabled = st.running; btn.textContent = st.running ? 'Learning…' : 'Learn from this site'; }
+  if (st.running) setTimeout(pollTraining, 3000);
+  else if (st.exit_code === 0) { showToast('Selleeze learned your product.', 'success'); loadCompany(); }
+}
+
 async function loadCompany() {
   const body = document.getElementById('company-body');
   const data = await api('/api/company');
   if (!data) { body.innerHTML = offlineState(); return; }
   if (data.error) { body.innerHTML = `<p class="desc">${ce(data.error)}</p>`; return; }
   _company = data;
+  setTimeout(pollTraining, 0);
   const o = data.offer || {}, p = data.product || {}, icp = data.icp || {}, s = data.persona || {};
   const objections = Object.entries(p.objection_responses || {});
   body.innerHTML = `
+  <section class="card company-card" aria-labelledby="co-train-h">
+    <div class="company-card-head">
+      <h3 id="co-train-h">Learn from your website</h3>
+      <span class="hint">Selleeze reads your site and fills in what you sell</span>
+    </div>
+    <div class="form-group"><label class="form-label" for="train-url">Website</label>
+      <input class="form-input" id="train-url" placeholder="yourcompany.com"></div>
+    <div class="offer-actions">
+      <button class="btn btn-primary btn-sm" id="train-btn" onclick="startTraining()">Learn from this site</button>
+    </div>
+    <pre class="desc" id="train-log" style="white-space:pre-wrap;max-height:220px;overflow:auto;display:none"></pre>
+  </section>
   <section class="card company-card" aria-labelledby="co-offer-h">
     <div class="company-card-head">
       <h3 id="co-offer-h">Your offer</h3>
