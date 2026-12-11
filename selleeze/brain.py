@@ -380,6 +380,15 @@ class Brain:
 
                 if process.returncode != 0:
                     error = stderr.decode(errors="replace").strip()
+                    if not error:
+                        # --output-format json reports failures on stdout
+                        # ({"is_error": true, "result": "..."}).
+                        out = (stdout or b"").decode(errors="replace").strip()
+                        try:
+                            parsed = json.loads(out)
+                            error = str(parsed.get("result") or parsed.get("error") or out)
+                        except (ValueError, AttributeError):
+                            error = out
                     logger.error(
                         f"Claude exited with code {process.returncode}: {error[:300]}"
                     )
