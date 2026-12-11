@@ -271,7 +271,9 @@ async def get_setup_status():
     checks.append({
         "id": "venv", "label": "Install Selleeze",
         # An installed app (pipx) has no checkout venv to make.
-        "done": (not is_checkout(PACKAGE_ROOT)) or (PACKAGE_ROOT / ".venv").is_dir(),
+        # Hosted (Railway): the image is the install.
+        "done": bool(auth.public_hosts()) or (not is_checkout(PACKAGE_ROOT))
+                or (PACKAGE_ROOT / ".venv").is_dir(),
         "required": True,
         "help": "Run: python3 -m venv .venv && source .venv/bin/activate && pip install -e .",
     })
