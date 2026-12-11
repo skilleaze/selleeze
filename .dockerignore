@@ -1,0 +1,20 @@
+# Only files required by COPY enter the build context. Never send user data,
+# credentials, Git history, environments, or browser artifacts to the builder.
+**
+!Dockerfile
+!Dockerfile.railway
+!pyproject.toml
+!README.md
+!.env.example
+!deploy/
+!deploy/railway-start.sh
+!requirements.txt
+!selleeze.yaml
+!selleeze/
+!selleeze/**
+!prompts/
+!prompts/**
+!skills/
+!skills/**
+**/__pycache__
+**/*.pyc

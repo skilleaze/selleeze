@@ -1,0 +1,46 @@
+# Selleeze on Railway. Mount a volume at /data and generate a public domain.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    SELLEEZE_HOME=/data
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl ca-certificates util-linux \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* /root/.cache
+
+RUN groupadd --gid 1000 selleeze \
+    && useradd --create-home --uid 1000 --gid 1000 selleeze \
+    && mkdir -p /data && chown -R selleeze:selleeze /app /ms-playwright /data
+
+# The app, plus the defaults each new workspace is seeded from
+# (pyproject.toml marks /app as the source of those defaults).
+COPY --chown=selleeze:selleeze pyproject.toml README.md selleeze.yaml .env.example ./
+COPY --chown=selleeze:selleeze selleeze/ selleeze/
+COPY --chown=selleeze:selleeze prompts/ prompts/
+COPY --chown=selleeze:selleeze skills/ skills/
+COPY --chmod=755 deploy/railway-start.sh /usr/local/bin/selleeze-start
+
+# Claude Code CLI, installed for the app user. Each customer signs in with
+# their own Claude plan (CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`).
+USER selleeze
+RUN installer="$(mktemp)" \
+    && curl -fsSL https://claude.ai/install.sh -o "$installer" \
+    && bash "$installer" \
+    && rm "$installer"
+ENV PATH="/home/selleeze/.local/bin:${PATH}"
+
+# Start as root only so the start script can take ownership of the volume;
+# it drops to the selleeze user before running anything else.
+USER root
+ENTRYPOINT ["selleeze-start"]
+CMD ["dashboard", "--host", "0.0.0.0"]
