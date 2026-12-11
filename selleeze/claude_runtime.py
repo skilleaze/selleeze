@@ -153,6 +153,11 @@ def runtime_env(cwd: str, base: dict | None = None) -> dict:
         env.pop(key, None)
     env["PWD"] = cwd
     env["CLAUDE_CODE_SAFE_MODE"] = "1"
+    # A token copied out of a terminal often carries the line wrap with it;
+    # a real token never contains whitespace.
+    token = env.get("CLAUDE_CODE_OAUTH_TOKEN")
+    if token:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = "".join(token.split())
     return env
 
 

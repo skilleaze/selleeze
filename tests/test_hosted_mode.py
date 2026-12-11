@@ -61,3 +61,9 @@ def test_other_hosts_still_refused_in_hosted_mode(env, monkeypatch):
             r = c.get("/api/companies", headers={"Host": host,
                                                   "Authorization": f"Bearer {env['token']}"})
             assert r.status_code == 400, host
+
+
+def test_wrapped_oauth_token_is_joined():
+    from selleeze import claude_runtime
+    env = claude_runtime.runtime_env("/tmp", {"CLAUDE_CODE_OAUTH_TOKEN": " sk-ant-oat01-abc\ndef \r\n"})
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-abcdef"
